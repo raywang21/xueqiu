@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>股票数据</title>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        .add-row-btn {
+            padding: 5px 10px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .add-row-btn:hover {
+            background-color: #218838;
+        }
+        .delete-btn {
+            padding: 2px 8px;
+            background-color: #dc3545;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        .delete-btn:hover {
+            background-color: #c82333;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        td[contenteditable="true"] {
+            background-color: #fff;
+        }
+        td[contenteditable="true"]:hover {
+            background-color: #f8f8f8;
+        }
+        td[contenteditable="true"]:focus {
+            outline: 2px solid #4CAF50;
+            background-color: #fff;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+        }
+        .modal-content {
+            position: relative;
+            background-color: #fff;
+            margin: 50px auto;
+            padding: 20px;
+            width: 80%;
+            max-width: 800px;
+            border-radius: 5px;
+        }
+        .close-btn {
+            position: absolute;
+            right: 10px;
+            top: 10px;
+            font-size: 24px;
+            cursor: pointer;
+            color: #666;
+        }
+        .close-btn:hover {
+            color: #000;
+        }
+        .query-btn {
+            padding: 2px 8px;
+            margin-left: 5px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        .query-btn:hover {
+            background-color: #45a049;
+        }
+        #bonusContent {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .bonus-table {
+            width: 100%;
+            margin-top: 10px;
+            border-collapse: collapse;
+        }
+        .bonus-table thead tr {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background-color: #f2f2f2;
+        }
+        .bonus-table th {
+            background-color: #f2f2f2;
+            padding: 10px;
+        }
+        .bonus-table td {
+            padding: 8px;
+            background-color: #fff;
+        }
+        .error-message {
+            color: #d32f2f;
+            margin: 10px 0;
+        }
+        #sortSelect {
+            padding: 5px 10px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            background-color: white;
+            cursor: pointer;
+        }
+        #sortSelect:hover {
+            border-color: #999;
+        }
+        #sortSelect:focus {
+            outline: none;
+            border-color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <h1 style="margin-bottom: 20px;">A股关注股票列表L1</h1>
+    <div style="margin-bottom: 10px;" class="button-group">
+        <button onclick="addNewRow()" class="add-row-btn">添加新行</button>
+        <button onclick="getStockData()" style="padding: 5px 10px;">获取最新数据</button>
+        <button onclick="saveToCSV()" style="padding: 5px 10px; margin-left: 10px;">保存到CSV</button>
+        <button onclick="document.getElementById('csvFile').click()" style="padding: 5px 10px; margin-left: 10px;">从CSV加载</button>
+        <select id="encodingSelect" style="padding: 5px; margin-left: 10px;">
+            <option value="auto">自动检测编码</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="gbk">GBK</option>
+            <option value="gb2312">GB2312</option>
+        </select>
+        <input type="file" id="csvFile" accept=".csv" style="display: none" onchange="handleFileSelect(event)">
+        <select id="sortSelect" onchange="sortTable(this.value)" style="padding: 5px; margin-left: 10px;">
+            <option value="default">默认顺序</option>
+            <option value="roe">按估值ROE排序</option>
+            <option value="adjustedReturn">按经调整投资收益率排序</option>
+            <option value="dividend">按实际股息率排序</option>
+            <option value="peDynamic">按实际PE(动)排序</option>
+            <option value="peStatic">按实际PE(静)排序</option>
+        </select>
+    </div>
+    <table id="stockTable">
+        <thead>
+            <tr>
+                <th>股票代码</th>
+                <th>股票名称</th>
+                <th>估值ROE</th>
+                <th>股价</th>
+                <th>净资产</th>
+                <th>PB</th>
+                <th>ROE/PB</th>
+                <th>ROE乘数</th>
+                <th>经调整投资收益率</th>
+                <th>股利支付率</th>
+                <th>理论股息率</th>
+                <th>实际股息率</th>
+                <th>实际PE(动)</th>
+                <th>实际PE(静)</th>
+                <th>实际PB</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr data-code="600519">
+                <td contenteditable="true">600519</td>
+                <td contenteditable="true">贵州茅台</td>
+                <td contenteditable="true">30%</td>
+                <td contenteditable="true">1547</td>
+                <td contenteditable="true">205.7</td>
+                <td contenteditable="true">7.52</td>
+                <td contenteditable="true">4%</td>
+                <td contenteditable="true">1.8</td>
+                <td contenteditable="true">84</td>
+                <td><span contenteditable="true">84%</span><button class="query-btn" onclick="showBonusHistory('600519')">查询</button></td>
+                <td contenteditable="true">3%</td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td>
+                    <button class="delete-btn" onclick="this.closest('tr').remove()">删除</button>
+                </td>
+            </tr>
+            <tr data-code="000568">
+                <td contenteditable="true">000568</td>
+                <td contenteditable="true">泸州老窖</td>
+                <td contenteditable="true">30%</td>
+                <td contenteditable="true">123</td>
+                <td contenteditable="true">34.8</td>
+                <td contenteditable="true">3.53</td>
+                <td contenteditable="true">8%</td>
+                <td contenteditable="true">1.8</td>
+                <td contenteditable="true">60</td>
+                <td><span contenteditable="true">60%</span><button class="query-btn" onclick="showBonusHistory('000568')">查询</button></td>
+                <td contenteditable="true">5%</td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td>
+                    <button class="delete-btn" onclick="this.closest('tr').remove()">删除</button>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- 分红历史模态框 -->
+    <div id="bonusModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal()">&times;</span>
+            <h2 id="modalTitle">分红历史</h2>
+            <div id="bonusContent"></div>
+        </div>
+    </div>
+
+    <script>
+        // 用于存储表格的原始顺序
+        let originalOrder = [];
+
+        // 初始化原始顺序
+        document.addEventListener('DOMContentLoaded', () => {
+            saveOriginalOrder();
+        });
+
+        function saveOriginalOrder() {
+            originalOrder = Array.from(document.querySelectorAll('tbody tr')).map((row, index) => {
+                row.setAttribute('data-original-index', index);
+                return row;
+            });
+        }
+
+        // 排序表格
+        function sortTable(sortType) {
+            const tbody = document.querySelector('tbody');
+            const rows = Array.from(tbody.getElementsByTagName('tr'));
+            
+            if (sortType === 'default') {
+                // 恢复原始顺序
+                rows.sort((a, b) => {
+                    return a.getAttribute('data-original-index') - b.getAttribute('data-original-index');
+                });
+            } else {
+                let columnIndex;
+                switch(sortType) {
+                    case 'roe':
+                        columnIndex = 2; // 估值ROE列
+                        break;
+                    case 'adjustedReturn':
+                        columnIndex = 8; // 经调整投资收益率列
+                        break;
+                    case 'dividend':
+                        columnIndex = 11; // 实际股息率列
+                        break;
+                    case 'peDynamic':
+                        columnIndex = 12; // 实际PE(动)列
+                        break;
+                    case 'peStatic':
+                        columnIndex = 13; // 实际PE(静)列
+                        break;
+                }
+                
+                rows.sort((a, b) => {
+                    let aValue = parseFloat(a.cells[columnIndex].textContent.replace('%', '')) || 0;
+                    let bValue = parseFloat(b.cells[columnIndex].textContent.replace('%', '')) || 0;
+                    // 对于PE排序，使用升序（从低到高）
+                    if (sortType === 'peDynamic' || sortType === 'peStatic') {
+                        return aValue - bValue;
+                    }
+                    // 其他情况使用降序（从高到低）
+                    return bValue - aValue;
+                });
+            }
+            
+            // 重新插入排序后的行
+            rows.forEach(row => tbody.appendChild(row));
+        }
+
+        function calculateDerivedValues(row) {
+            const cells = row.cells;
+            
+            // 获取基础值（需要移除百分号并转为数值）
+            const stockPrice = parseFloat(cells[3].textContent);
+            const netAsset = parseFloat(cells[4].textContent);
+            const valueROE = parseFloat(cells[2].textContent.replace('%', '')) / 100;
+            const roeMultiplier = parseFloat(cells[7].textContent);
+            const payoutRatio = parseFloat(cells[9].querySelector('span').textContent.replace('%', '')) / 100;
+            
+            // 计算PB
+            if (!isNaN(stockPrice) && !isNaN(netAsset) && netAsset !== 0) {
+                const pb = stockPrice / netAsset;
+                cells[5].textContent = pb.toFixed(2);
+                
+                // 计算ROE/PB
+                if (!isNaN(valueROE)) {
+                    const roePb = valueROE / pb;
+                    cells[6].textContent = (roePb * 100).toFixed(2) + '%';
+                    
+                    // 计算经调整投资收益率
+                    if (!isNaN(roeMultiplier)) {
+                        const adjustedReturn = roePb * roeMultiplier;
+                        cells[8].textContent = (adjustedReturn * 100).toFixed(2) + '%';
+                        
+                        // 计算理论股息率
+                        if (!isNaN(payoutRatio)) {
+                            const roePbValue = valueROE / pb;
+                            const theoryDividend = roePbValue * payoutRatio;
+                            cells[10].textContent = (theoryDividend * 100).toFixed(2) + '%';
+                        }
+                    }
+                }
+            }
+        }
+
+        function addCalculationListeners(row) {
+            const inputCells = [2,3,4,7,9,11]; // 估值ROE, 股价, 净资产, ROE乘数, 股利支付率, 实际股息率的列索引
+            inputCells.forEach(index => {
+                const cell = row.cells[index];
+                const element = index === 9 ? cell.querySelector('span') : cell;
+                element.addEventListener('input', () => calculateDerivedValues(row));
+            });
+        }
+
+        async function getStockData() {
+            const rows = document.querySelectorAll('tr[data-code]');
+            
+            for (const row of rows) {
+                const code = row.getAttribute('data-code');
+                const market = code.startsWith('6') ? '1' : '0';  // 判断上证还是深证
+                
+                try {
+                    const url = `https://push2.eastmoney.com/api/qt/stock/get?ut=fa5fd1943c7b386f172d6893dbfba10b&invt=2&fltt=2&fields=f43,f57,f58,f169,f170,f46,f44,f51,f168,f47,f164,f163,f116,f60,f45,f52,f50,f48,f167,f117,f71,f161,f49,f530,f135,f136,f137,f138,f139,f141,f142,f144,f145,f147,f148,f140,f143,f146,f149,f55,f62,f162,f92,f173,f104,f105,f84,f85,f183,f184,f185,f186,f187,f188,f189,f190,f191,f192,f107,f111,f86,f177,f78,f110,f262,f263,f264,f267,f268,f250,f251,f252,f253,f254,f255,f256,f257,f258,f266,f269,f270,f271,f273,f274,f275,f127,f199,f128,f193,f196,f194,f195,f197,f80,f280,f281,f282,f284,f285,f286,f287,f292&secid=${market}.${code}&_=${Date.now()}`;
+                    
+                    const response = await axios.get(url, {
+                        headers: {
+                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+                            'Referer': 'https://quote.eastmoney.com/'
+                        }
+                    });
+
+                    if (response.data && response.data.data) {
+                        const data = response.data.data;
+                        const cells = row.cells;
+                        
+                        // 更新股价
+                        cells[3].textContent = data.f43.toFixed(2);
+                        // 更新净资产
+                        // cells[4].textContent = data.f92.toFixed(2);
+                        // 实际股息率 - 让用户自行输入，不从API获取
+                        // 实际PE(动)
+                        cells[12].textContent = data.f162.toFixed(2);
+                        // 实际PE(静)
+                        cells[13].textContent = data.f163.toFixed(2);
+                        // 实际PB
+                        cells[14].textContent = data.f167.toFixed(2);
+                        
+                        // 更新计算值
+                        calculateDerivedValues(row);
+                    }
+                } catch (error) {
+                    console.error(`获取${code}数据失败:`, error);
+                }
+            }
+        }
+
+        async function showBonusHistory(code) {
+            const modal = document.getElementById('bonusModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const bonusContent = document.getElementById('bonusContent');
+            
+            modalTitle.textContent = `${code} 分红历史`;
+            bonusContent.innerHTML = '加载中...';
+            modal.style.display = 'block';
+
+            try {
+                console.log('开始获取分红数据...');
+                const response = await axios.get('https://datacenter-web.eastmoney.com/api/data/v1/get', {
+                    params: {
+                        reportName: 'RPT_SHAREBONUS_DET',
+                        securityType: 'A',
+                        columns: 'ALL',
+                        filter: `(SECURITY_CODE="${code}")`,
+                        pageSize: 50,
+                        pageNumber: 1,
+                        sortTypes: -1,
+                        sortColumns: 'NOTICE_DATE'
+                    },
+                    headers: {
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+                        'Accept': 'application/json, text/plain, */*',
+                        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+                        'Origin': 'https://data.eastmoney.com',
+                        'Referer': 'https://data.eastmoney.com/'
+                    },
+                    timeout: 10000
+                });
+
+                console.log('获取到响应:', response.data);
+
+                if (response.data && response.data.result && response.data.result.data) {
+                    const bonusData = response.data.result.data;
+                    let tableHtml = `
+                        <table class="bonus-table">
+                            <thead>
+                                <tr>
+                                    <th>报告期</th>
+                                    <th>分红方案</th>
+                                    <th>除权除息日</th>
+                                    <th>每股分红(元)</th>
+                                    <th>每股转增</th>
+                                    <th>每股净利润(元)</th>
+                                    <th>股利支付率</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+
+                    // 按年份对数据进行分组
+                    const yearlyData = {};
+                        bonusData.forEach(item => {
+                            if (!item.REPORT_DATE) return;
+                            const year = item.REPORT_DATE.split('-')[0];
+                            if (!yearlyData[year]) {
+                                yearlyData[year] = {
+                                    totalBonus: 0,
+                                    yearEndEPS: null,
+                                    items: []
+                                };
+                            }
+                            yearlyData[year].totalBonus += (item.PRETAX_BONUS_RMB / 10) || 0;
+                            if (item.REPORT_DATE.includes('12-31')) {
+                                yearlyData[year].yearEndEPS = item.BASIC_EPS;
+                            }
+                            yearlyData[year].items.push(item);
+                        });
+
+                        // 生成表格内容
+                        Object.keys(yearlyData).sort().reverse().forEach(year => {
+                            const yearData = yearlyData[year];
+                            
+                            // 显示年度汇总行
+                            if (yearData.yearEndEPS) {
+                                const payoutRatio = (yearData.totalBonus / yearData.yearEndEPS * 100).toFixed(2);
+                                tableHtml += `
+                                    <tr style="background-color: #f5f5f5; font-weight: bold;">
+                                        <td>${year}年度</td>
+                                        <td>年度合计</td>
+                                        <td>-</td>
+                                        <td>${yearData.totalBonus.toFixed(2)}</td>
+                                        <td>-</td>
+                                        <td>${yearData.yearEndEPS.toFixed(2)}</td>
+                                        <td>${payoutRatio}%</td>
+                                    </tr>
+                                `;
+                            }
+
+                            // 显示详细记录
+                            yearData.items.forEach(item => {
+                                const payoutRatio = item.BASIC_EPS ? 
+                                    ((item.PRETAX_BONUS_RMB / 10) / item.BASIC_EPS * 100).toFixed(2) : '-';
+                                tableHtml += `
+                                    <tr>
+                                        <td>${item.REPORT_DATE?.split(' ')[0] || '-'}</td>
+                                        <td>${item.IMPL_PLAN_PROFILE || '-'}</td>
+                                        <td>${item.EX_DIVIDEND_DATE || '-'}</td>
+                                        <td>${(item.PRETAX_BONUS_RMB / 10)?.toFixed(2) || '-'}</td>
+                                        <td>${item.BONUS_SHARE_RATIO || '-'}</td>
+                                        <td>${item.BASIC_EPS?.toFixed(2) || '-'}</td>
+                                        <td>${payoutRatio}</td>
+                                    </tr>
+                                `;
+                            });
+                        });
+                    tableHtml += '</tbody></table>';
+                    bonusContent.innerHTML = tableHtml;
+                } else {
+                    bonusContent.innerHTML = '暂无分红数据';
+                }
+            } catch (error) {
+                console.error('获取分红数据失败:', error);
+                bonusContent.innerHTML = `
+                    <div class="error-message">
+                        获取分红数据失败，错误信息：${error.message || '未知错误'}
+                        <br>
+                        <small>请稍后重试或检查网络连接</small>
+                    </div>
+                `;
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('bonusModal').style.display = 'none';
+        }
+
+        // 点击模态框外部关闭
+        window.onclick = function(event) {
+            const modal = document.getElementById('bonusModal');
+            if (event.target == modal) {
+                modal.style.display = 'none';
+            }
+        }
+    </script>
+    
+    <script>
+        // 自动检测文本编码
+        function detectEncoding(buffer) {
+            // 检查是否有UTF-8 BOM
+            if (buffer.length >= 3 && 
+                buffer[0] === 0xEF && 
+                buffer[1] === 0xBB && 
+                buffer[2] === 0xBF) {
+                return 'utf-8';
+            }
+
+            // 检查是否是GB编码（简单检测）
+            let hasHighAscii = false;
+            let isUtf8 = true;
+
+            for (let i = 0; i < buffer.length; i++) {
+                const byte = buffer[i];
+                if (byte > 0x7F) {
+                    hasHighAscii = true;
+                    // 检查UTF-8编码规则
+                    if (byte >= 0xC0 && byte < 0xE0) {
+                        if (i + 1 >= buffer.length || (buffer[i + 1] & 0xC0) !== 0x80) {
+                            isUtf8 = false;
+                            break;
+                        }
+                        i += 1;
+                    } else if (byte >= 0xE0 && byte < 0xF0) {
+                        if (i + 2 >= buffer.length || 
+                            (buffer[i + 1] & 0xC0) !== 0x80 || 
+                            (buffer[i + 2] & 0xC0) !== 0x80) {
+                            isUtf8 = false;
+                            break;
+                        }
+                        i += 2;
+                    }
+                }
+            }
+
+            if (hasHighAscii) {
+                return isUtf8 ? 'utf-8' : 'gbk';
+            }
+            
+            return 'utf-8'; // 默认使用UTF-8
+        }
+
+        async function saveToCSV() {
+            try {
+                // 获取表格数据
+                const table = document.querySelector('table');
+                const rows = Array.from(table.querySelectorAll('tr'));
+                
+                // 转换为CSV格式
+                const csvContent = rows.map((row, rowIndex) => {
+                    console.log(`\n===== 处理第 ${rowIndex} 行 =====`);
+                    console.log('原始行数据:', Array.from(row.cells).slice(0, 15).map(cell => cell.textContent));
+                    
+                const result = Array.from(row.cells)
+                        // 只取前15列，忽略最后的删除按钮列
+                        .slice(0, 15)
+                        .map((cell, columnIndex) => {
+                            // 获取原始内容，直接从DOM中读取，不依赖计算值
+                            let rawContent;
+                            if (cell.querySelector('span')) {
+                                // 股利支付率列特殊处理（第10列，索引9）
+                                rawContent = cell.querySelector('span').textContent;
+                            } else {
+                                rawContent = cell.textContent;
+                            }
+                            
+                            // 去除查询按钮文本和空白
+                            let processedContent = rawContent.replace('查询', '').trim();
+
+                            // 记录日志
+                            console.log(`\n处理第${columnIndex}列:`);
+                            console.log('原始内容:', rawContent);
+                            console.log('处理后内容:', processedContent);
+
+                            // 当ROE乘数为空时，特别记录后续列的情况
+                            if (columnIndex === 7 && !processedContent) {
+                                console.log('ROE乘数为空');
+                            } else if (columnIndex > 7 && row.cells[7].textContent.trim() === '') {
+                                console.log(`ROE乘数为空行的第${columnIndex}列:`, processedContent);
+                            }
+
+                            // 如果内容为空，返回空字符串；如果包含逗号，用引号包围
+                            const finalContent = !processedContent ? '' : 
+                                (processedContent.includes(',') ? `"${processedContent}"` : processedContent);
+                            console.log('最终内容:', finalContent);
+                            return finalContent;
+                        });
+
+                    const csvRow = result.join(',');
+                    console.log('\n该行最终CSV内容:', csvRow);
+                    return csvRow;
+                }).join('\n');
+
+                console.log('\n最终完整CSV内容:\n', csvContent);
+
+                // 打开文件选择对话框
+                const handle = await window.showSaveFilePicker({
+                    suggestedName: 'stock_data.csv',
+                    types: [{
+                        description: 'CSV文件',
+                        accept: {
+                            'text/csv': ['.csv']
+                        }
+                    }]
+                });
+                
+                // 创建写入流
+                const writable = await handle.createWritable();
+                
+                // 写入BOM和数据
+                const BOM = new Uint8Array([0xEF, 0xBB, 0xBF]);
+                await writable.write(BOM);
+                await writable.write(csvContent);
+                await writable.close();
+            } catch (err) {
+                // 用户取消选择不会显示错误
+                if (err.name !== 'AbortError') {
+                    console.error('保存文件失败:', err);
+                    alert('保存文件失败: ' + err.message);
+                }
+            }
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                const selectedEncoding = document.getElementById('encodingSelect').value;
+
+                // 如果选择自动检测，先读取为ArrayBuffer
+                if (selectedEncoding === 'auto') {
+                    const bufferReader = new FileReader();
+                    bufferReader.onload = function(e) {
+                        const buffer = new Uint8Array(e.target.result);
+                        const detectedEncoding = detectEncoding(buffer);
+                        console.log('检测到编码:', detectedEncoding);
+                        
+                        // 使用检测到的编码重新读取
+                        const textReader = new FileReader();
+                        textReader.onload = function(e) {
+                            processCSVContent(e.target.result);
+                        };
+                        textReader.readAsText(file, detectedEncoding);
+                    };
+                    bufferReader.readAsArrayBuffer(file);
+                } else {
+                    // 直接使用选择的编码
+                    reader.onload = function(e) {
+                        processCSVContent(e.target.result);
+                    };
+                    reader.readAsText(file, selectedEncoding);
+                }
+            }
+        }
+
+        function processCSVContent(text) {
+            const rows = text.split('\n');
+            const tbody = document.querySelector('tbody');
+            tbody.innerHTML = ''; // 清空现有数据
+            
+            // 跳过标题行
+            for (let i = 1; i < rows.length; i++) {
+                if (!rows[i].trim()) continue; // 跳过空行
+                
+                const cells = rows[i].split(',').map(cell => 
+                    cell.replace(/^"(.*)"$/, '$1') // 移除引号
+                );
+                
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-code', cells[0]); // 设置股票代码
+                
+                // 添加数据列
+                cells.forEach((cell, index) => {
+                    const td = document.createElement('td');
+                    
+                    // 股利支付率列特殊处理
+                    if (index === 9) {
+                        const span = document.createElement('span');
+                        span.setAttribute('contenteditable', 'true');
+                        span.textContent = cell;
+                        td.appendChild(span);
+                        
+                        const button = document.createElement('button');
+                        button.className = 'query-btn';
+                        button.textContent = '查询';
+                        button.onclick = () => showBonusHistory(cells[0]);
+                        td.appendChild(button);
+                    } else {
+                        td.setAttribute('contenteditable', 'true');
+                        td.textContent = cell;
+                    }
+                    
+                    tr.appendChild(td);
+                });
+
+                // 添加删除按钮列
+                const deleteTd = document.createElement('td');
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = '删除';
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.onclick = () => tr.remove();
+                deleteTd.appendChild(deleteBtn);
+                tr.appendChild(deleteTd);
+                
+                tbody.appendChild(tr);
+                // 添加计算监听器
+                addCalculationListeners(tr);
+            }
+
+            // 更新原始顺序
+            saveOriginalOrder();
+        }
+    </script>
+    
+    <script>
+        function addNewRow() {
+            const tbody = document.querySelector('tbody');
+            const tr = document.createElement('tr');
+            
+            // 创建15列的空白单元格
+            for(let i = 0; i < 15; i++) {
+                const td = document.createElement('td');
+                
+                if(i === 9) { // 股利支付率列特殊处理
+                    const span = document.createElement('span');
+                    span.setAttribute('contenteditable', 'true');
+                    td.appendChild(span);
+                    
+                    const button = document.createElement('button');
+                    button.className = 'query-btn';
+                    button.textContent = '查询';
+                    button.onclick = () => showBonusHistory(tr.getAttribute('data-code') || '');
+                    td.appendChild(button);
+                } else {
+                    td.setAttribute('contenteditable', 'true');
+                }
+                
+                tr.appendChild(td);
+            }
+            
+            // 添加删除按钮列
+            const deleteTd = document.createElement('td');
+            const deleteBtn = document.createElement('button');
+            deleteBtn.textContent = '删除';
+            deleteBtn.className = 'delete-btn';
+            deleteBtn.onclick = () => tr.remove();
+            deleteTd.appendChild(deleteBtn);
+            tr.appendChild(deleteTd);
+            
+            tbody.appendChild(tr);
+
+            // 添加计算监听器
+            addCalculationListeners(tr);
+
+            // 在输入股票代码后自动更新data-code属性
+            const codeCell = tr.cells[0];
+            codeCell.addEventListener('input', function() {
+                tr.setAttribute('data-code', this.textContent.trim());
+            });
+        }
+    </script>
+    
+    <script>
+        // Initialize calculation listeners and values for existing rows
+        document.addEventListener('DOMContentLoaded', () => {
+            const rows = document.querySelectorAll('tbody tr');
+            rows.forEach(row => {
+                addCalculationListeners(row);
+                calculateDerivedValues(row);
+            });
+        });
+    </script>
+</body>
+</html>

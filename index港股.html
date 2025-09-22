@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>股票数据</title>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        .add-row-btn {
+            padding: 5px 10px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .add-row-btn:hover {
+            background-color: #218838;
+        }
+        .delete-btn {
+            padding: 2px 8px;
+            background-color: #dc3545;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        .delete-btn:hover {
+            background-color: #c82333;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        td[contenteditable="true"] {
+            background-color: #fff;
+        }
+        td[contenteditable="true"]:hover {
+            background-color: #f8f8f8;
+        }
+        td[contenteditable="true"]:focus {
+            outline: 2px solid #4CAF50;
+            background-color: #fff;
+        }
+        #sortSelect {
+            padding: 5px 10px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            background-color: white;
+            cursor: pointer;
+        }
+        #sortSelect:hover {
+            border-color: #999;
+        }
+        #sortSelect:focus {
+            outline: none;
+            border-color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <h1 style="margin-bottom: 20px;">港股关注股票列表L1</h1>
+    <div style="margin-bottom: 10px;" class="button-group">
+        <button onclick="addNewRow()" class="add-row-btn">添加新行</button>
+        <button onclick="getStockData()" style="padding: 5px 10px;">获取最新数据</button>
+        <button onclick="saveToCSV()" style="padding: 5px 10px; margin-left: 10px;">保存到CSV</button>
+        <button onclick="document.getElementById('csvFile').click()" style="padding: 5px 10px; margin-left: 10px;">从CSV加载</button>
+        <select id="encodingSelect" style="padding: 5px; margin-left: 10px;">
+            <option value="auto">自动检测编码</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="gbk">GBK</option>
+            <option value="gb2312">GB2312</option>
+        </select>
+        <input type="file" id="csvFile" accept=".csv" style="display: none" onchange="handleFileSelect(event)">
+        <select id="sortSelect" onchange="sortTable(this.value)" style="padding: 5px; margin-left: 10px;">
+            <option value="default">默认顺序</option>
+            <option value="roe">按估值ROE排序</option>
+            <option value="adjustedReturn">按经调整投资收益率排序</option>
+            <option value="dividend">按实际股息率排序</option>
+            <option value="peDynamic">按实际PE(动)排序</option>
+            <option value="peStatic">按实际PE(静)排序</option>
+        </select>
+    </div>
+    <table id="stockTable">
+        <thead>
+            <tr>
+                <th>股票代码</th>
+                <th>股票名称</th>
+                <th>估值ROE</th>
+                <th>股价</th>
+                <th>净资产</th>
+                <th>PB</th>
+                <th>ROE/PB</th>
+                <th>ROE乘数</th>
+                <th>经调整投资收益率</th>
+                <th>股利支付率</th>
+                <th>理论股息率</th>
+                <th>实际股息率</th>
+                <th>实际PE(动)</th>
+                <th>实际PE(静)</th>
+                <th>实际PB</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr data-code="00700">
+                <td contenteditable="true">00700</td>
+                <td contenteditable="true">腾讯控股</td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td><span contenteditable="true"></span></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td contenteditable="true"></td>
+                <td>
+                    <button class="delete-btn" onclick="this.closest('tr').remove()">删除</button>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <script>
+        // 用于存储表格的原始顺序
+        let originalOrder = [];
+
+        // 初始化原始顺序
+        document.addEventListener('DOMContentLoaded', () => {
+            saveOriginalOrder();
+        });
+
+        function saveOriginalOrder() {
+            originalOrder = Array.from(document.querySelectorAll('tbody tr')).map((row, index) => {
+                row.setAttribute('data-original-index', index);
+                return row;
+            });
+        }
+
+        // 排序表格
+        function sortTable(sortType) {
+            const tbody = document.querySelector('tbody');
+            const rows = Array.from(tbody.getElementsByTagName('tr'));
+            
+            if (sortType === 'default') {
+                // 恢复原始顺序
+                rows.sort((a, b) => {
+                    return a.getAttribute('data-original-index') - b.getAttribute('data-original-index');
+                });
+            } else {
+                let columnIndex;
+                switch(sortType) {
+                    case 'roe':
+                        columnIndex = 2; // 估值ROE列
+                        break;
+                    case 'adjustedReturn':
+                        columnIndex = 8; // 经调整投资收益率列
+                        break;
+                    case 'dividend':
+                        columnIndex = 11; // 实际股息率列
+                        break;
+                    case 'peDynamic':
+                        columnIndex = 12; // 实际PE(动)列
+                        break;
+                    case 'peStatic':
+                        columnIndex = 13; // 实际PE(静)列
+                        break;
+                }
+                
+                rows.sort((a, b) => {
+                    let aValue = parseFloat(a.cells[columnIndex].textContent.replace('%', '')) || 0;
+                    let bValue = parseFloat(b.cells[columnIndex].textContent.replace('%', '')) || 0;
+                    // 对于PE排序，使用升序（从低到高）
+                    if (sortType === 'peDynamic' || sortType === 'peStatic') {
+                        return aValue - bValue;
+                    }
+                    // 其他情况使用降序（从高到低）
+                    return bValue - aValue;
+                });
+            }
+            
+            // 重新插入排序后的行
+            rows.forEach(row => tbody.appendChild(row));
+        }
+
+        function calculateDerivedValues(row) {
+            const cells = row.cells;
+            
+            // 获取基础值（需要移除百分号并转为数值）
+            const stockPrice = parseFloat(cells[3].textContent);
+            const netAsset = parseFloat(cells[4].textContent);
+            const valueROE = parseFloat(cells[2].textContent.replace('%', '')) / 100;
+            const roeMultiplier = parseFloat(cells[7].textContent);
+            const payoutRatio = parseFloat(cells[9].querySelector('span').textContent.replace('%', '')) / 100;
+            
+            // 计算PB
+            if (!isNaN(stockPrice) && !isNaN(netAsset) && netAsset !== 0) {
+                const pb = stockPrice / netAsset;
+                cells[5].textContent = pb.toFixed(2);
+                
+                // 计算ROE/PB
+                if (!isNaN(valueROE)) {
+                    const roePb = valueROE / pb;
+                    cells[6].textContent = (roePb * 100).toFixed(2) + '%';
+                    
+                    // 计算经调整投资收益率
+                    if (!isNaN(roeMultiplier)) {
+                        const adjustedReturn = roePb * roeMultiplier;
+                        cells[8].textContent = (adjustedReturn * 100).toFixed(2) + '%';
+                        
+                        // 计算理论股息率
+                        if (!isNaN(payoutRatio)) {
+                            const roePbValue = valueROE / pb;
+                            const theoryDividend = roePbValue * payoutRatio;
+                            cells[10].textContent = (theoryDividend * 100).toFixed(2) + '%';
+                        }
+                    }
+                }
+            }
+        }
+
+        function addCalculationListeners(row) {
+            const inputCells = [2,3,4,7,9,11]; // 估值ROE, 股价, 净资产, ROE乘数, 股利支付率, 实际股息率的列索引
+            inputCells.forEach(index => {
+                const cell = row.cells[index];
+                const element = index === 9 ? cell.querySelector('span') : cell;
+                element.addEventListener('input', () => calculateDerivedValues(row));
+            });
+        }
+
+        async function getStockData() {
+            const rows = document.querySelectorAll('tr[data-code]');
+            
+            for (const row of rows) {
+                const code = row.getAttribute('data-code');
+                
+                try {
+                    const url = `https://qt.gtimg.cn/q=hk${code}`;
+                    const response = await axios.get(url);
+                    const data = response.data;
+
+                    if (data) {
+                        const stockData = data.split('=')[1].replace(/"/g, '').split('~');
+                        const cells = row.cells;
+                        
+                        // 更新股票名称
+                        cells[1].textContent = stockData[1];
+                        // 更新股价
+                        cells[3].textContent = stockData[3];
+                        // 实际PE(动)
+                        cells[12].textContent = stockData[57];
+                        // 实际PE(静)
+                        cells[13].textContent = stockData[39];
+                        
+                        // 更新计算值
+                        calculateDerivedValues(row);
+                    }
+                } catch (error) {
+                    console.error(`获取${code}数据失败:`, error);
+                }
+            }
+        }
+
+        function saveToCSV() {
+            try {
+                // 获取表格数据
+                const table = document.querySelector('table');
+                const rows = Array.from(table.querySelectorAll('tr'));
+                
+                // 转换为CSV格式
+                const csvContent = rows.map((row, rowIndex) => {
+                    const result = Array.from(row.cells)
+                        // 只取前15列，忽略最后的删除按钮列
+                        .slice(0, 15)
+                        .map((cell, columnIndex) => {
+                            // 获取原始内容，直接从DOM中读取，不依赖计算值
+                            let rawContent;
+                            if (cell.querySelector('span')) {
+                                // 股利支付率列特殊处理
+                                rawContent = cell.querySelector('span').textContent;
+                            } else {
+                                rawContent = cell.textContent;
+                            }
+                            
+                            // 去除空白
+                            let processedContent = rawContent.trim();
+
+                            // 如果内容为空，返回空字符串；如果包含逗号，用引号包围
+                            const finalContent = !processedContent ? '' : 
+                                (processedContent.includes(',') ? `"${processedContent}"` : processedContent);
+                            return finalContent;
+                        }).join(',');
+                    return result;
+                }).join('\n');
+
+                // 打开文件选择对话框
+                const handle = window.showSaveFilePicker({
+                    suggestedName: 'stock_data.csv',
+                    types: [{
+                        description: 'CSV文件',
+                        accept: {
+                            'text/csv': ['.csv']
+                        }
+                    }]
+                });
+                
+                // 创建写入流并写入数据
+                handle.then(async (fileHandle) => {
+                    const writable = await fileHandle.createWritable();
+                    const BOM = new Uint8Array([0xEF, 0xBB, 0xBF]);
+                    await writable.write(BOM);
+                    await writable.write(csvContent);
+                    await writable.close();
+                }).catch(err => {
+                    if (err.name !== 'AbortError') {
+                        console.error('保存文件失败:', err);
+                        alert('保存文件失败: ' + err.message);
+                    }
+                });
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    console.error('保存文件失败:', err);
+                    alert('保存文件失败: ' + err.message);
+                }
+            }
+        }
+
+        function detectEncoding(buffer) {
+            if (buffer.length >= 3 && 
+                buffer[0] === 0xEF && 
+                buffer[1] === 0xBB && 
+                buffer[2] === 0xBF) {
+                return 'utf-8';
+            }
+
+            let hasHighAscii = false;
+            let isUtf8 = true;
+
+            for (let i = 0; i < buffer.length; i++) {
+                const byte = buffer[i];
+                if (byte > 0x7F) {
+                    hasHighAscii = true;
+                    if (byte >= 0xC0 && byte < 0xE0) {
+                        if (i + 1 >= buffer.length || (buffer[i + 1] & 0xC0) !== 0x80) {
+                            isUtf8 = false;
+                            break;
+                        }
+                        i += 1;
+                    } else if (byte >= 0xE0 && byte < 0xF0) {
+                        if (i + 2 >= buffer.length || 
+                            (buffer[i + 1] & 0xC0) !== 0x80 || 
+                            (buffer[i + 2] & 0xC0) !== 0x80) {
+                            isUtf8 = false;
+                            break;
+                        }
+                        i += 2;
+                    }
+                }
+            }
+
+            if (hasHighAscii) {
+                return isUtf8 ? 'utf-8' : 'gbk';
+            }
+            
+            return 'utf-8';
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                const selectedEncoding = document.getElementById('encodingSelect').value;
+
+                if (selectedEncoding === 'auto') {
+                    const bufferReader = new FileReader();
+                    bufferReader.onload = function(e) {
+                        const buffer = new Uint8Array(e.target.result);
+                        const detectedEncoding = detectEncoding(buffer);
+                        console.log('检测到编码:', detectedEncoding);
+                        
+                        const textReader = new FileReader();
+                        textReader.onload = function(e) {
+                            processCSVContent(e.target.result);
+                        };
+                        textReader.readAsText(file, detectedEncoding);
+                    };
+                    bufferReader.readAsArrayBuffer(file);
+                } else {
+                    reader.onload = function(e) {
+                        processCSVContent(e.target.result);
+                    };
+                    reader.readAsText(file, selectedEncoding);
+                }
+            }
+        }
+
+        function processCSVContent(text) {
+            const rows = text.split('\n');
+            const tbody = document.querySelector('tbody');
+            tbody.innerHTML = '';
+            
+            for (let i = 1; i < rows.length; i++) {
+                if (!rows[i].trim()) continue;
+                
+                const cells = rows[i].split(',').map(cell => 
+                    cell.replace(/^"(.*)"$/, '$1')
+                );
+                
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-code', cells[0]);
+                
+                cells.forEach((cell, index) => {
+                    const td = document.createElement('td');
+                    
+                    if (index === 9) {
+                        const span = document.createElement('span');
+                        span.setAttribute('contenteditable', 'true');
+                        span.textContent = cell;
+                        td.appendChild(span);
+                    } else {
+                        td.setAttribute('contenteditable', 'true');
+                        td.textContent = cell;
+                    }
+                    
+                    tr.appendChild(td);
+                });
+
+                const deleteTd = document.createElement('td');
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = '删除';
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.onclick = () => tr.remove();
+                deleteTd.appendChild(deleteBtn);
+                tr.appendChild(deleteTd);
+                
+                tbody.appendChild(tr);
+                addCalculationListeners(tr);
+            }
+
+            saveOriginalOrder();
+        }
+
+        function addNewRow() {
+            const tbody = document.querySelector('tbody');
+            const tr = document.createElement('tr');
+            
+            for(let i = 0; i < 15; i++) {
+                const td = document.createElement('td');
+                
+                if(i === 9) {
+                    const span = document.createElement('span');
+                    span.setAttribute('contenteditable', 'true');
+                    td.appendChild(span);
+                } else {
+                    td.setAttribute('contenteditable', 'true');
+                }
+                
+                tr.appendChild(td);
+            }
+            
+            const deleteTd = document.createElement('td');
+            const deleteBtn = document.createElement('button');
+            deleteBtn.textContent = '删除';
+            deleteBtn.className = 'delete-btn';
+            deleteBtn.onclick = () => tr.remove();
+            deleteTd.appendChild(deleteBtn);
+            tr.appendChild(deleteTd);
+            
+            tbody.appendChild(tr);
+            addCalculationListeners(tr);
+
+            const codeCell = tr.cells[0];
+            codeCell.addEventListener('input', function() {
+                tr.setAttribute('data-code', this.textContent.trim());
+            });
+        }
+
+        // 初始化计算监听器和值
+        document.addEventListener('DOMContentLoaded', () => {
+            const rows = document.querySelectorAll('tbody tr');
+            rows.forEach(row => {
+                addCalculationListeners(row);
+                calculateDerivedValues(row);
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "xueqiu-scraper",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "module",
+  "dependencies": {
+    "axios": "^1.9.0",
+    "express": "^5.1.0"
+  },
+  "author": "raywang21 <raywang21@126.com>",
+  "license": "MIT",
+  "devDependencies": {
+    "cypress": "^14.5.0"
+  }
+}
